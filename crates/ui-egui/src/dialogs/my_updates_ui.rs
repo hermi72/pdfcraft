@@ -9,7 +9,8 @@
 
 use std::sync::mpsc;
 
-use crate::{PdfCraftApp, widgets};
+use super::my_dialogs::widgets;
+use crate::PdfCraftApp;
 
 const FORK: &str = "hermi72/pdfcraft";
 const UPSTREAM_OWNER: &str = "storytold";
@@ -39,6 +40,8 @@ pub(crate) struct State {
     reminded: bool,
     /// Days since the last check when the dialog opened as a reminder (`Some(None)`: never checked).
     reminder: Option<Option<u64>>,
+    /// Help ▸ Check for updates… asked; the dialog starts the check when it draws.
+    start_soon: bool,
     job: Option<mpsc::Receiver<Result<Report, String>>>,
     result: Option<Result<Report, String>>,
     launched: Option<Result<(), String>>,
@@ -95,10 +98,9 @@ impl PdfCraftApp {
     /// Help ▸ Check for updates…: open the dialog and check right away.
     pub(crate) fn check_my_updates(&mut self) {
         self.my_updates.reminder = None;
-        self.dialog = Some(crate::Dialog::MyUpdates);
-        if let Some(ctx) = self.ctx.clone().filter(|_| self.my_updates.live) {
-            self.my_updates.start_check(&ctx, self.run_inline);
-        }
+        self.my_dialog = Some(crate::MyDialog::MyUpdates);
+        // The check starts on the dialog's first frame, where the context is at hand.
+        self.my_updates.start_soon = self.my_updates.live;
     }
 
     /// Let the desktop app remind at start when the last check is old.
@@ -108,15 +110,16 @@ impl PdfCraftApp {
 
     /// Once per run, with nothing else open: open the dialog when the last check is too old.
     pub(crate) fn remind_about_updates(&mut self) {
+        let busy = self.modal_open();
         let state = &mut self.my_updates;
-        if !state.live || state.reminded || !self.update_check_at_start || self.dialog.is_some() {
+        if !state.live || state.reminded || !self.update_check_at_start || busy {
             return;
         }
         state.reminded = true;
         let days = load_last_check().map(|at| now().saturating_sub(at) / 86_400);
         if days.is_none_or(|d| d >= REMIND_AFTER_DAYS) {
             state.reminder = Some(days);
-            self.dialog = Some(crate::Dialog::MyUpdates);
+            self.my_dialog = Some(crate::MyDialog::MyUpdates);
         }
     }
 }
@@ -245,8 +248,11 @@ fn list(ui: &mut egui::Ui, titles: &[String], total: u64) {
 /// Draw the dialog. Returns `true` when it should close.
 pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp) -> bool {
     ui.heading(tl!("Updates"));
-    let inline = app.run_inline;
+    let inline = cfg!(test);
     let state = &mut app.my_updates;
+    if std::mem::take(&mut state.start_soon) {
+        state.start_check(ui.ctx(), inline);
+    }
     state.poll();
     if let Some(days) = state.reminder {
         let text = match days {
@@ -374,12 +380,11 @@ mod tests {
 
     #[test]
     fn without_the_desktop_app_nothing_checks_or_reminds_on_its_own() {
-        let mut app = PdfCraftApp::new();
+        let mut app = PdfCraftApp::new(&egui::Context::default());
         app.remind_about_updates();
-        assert!(app.dialog.is_none(), "tests and automation never get the reminder");
-        app.ctx = Some(egui::Context::default());
+        assert!(app.my_dialog.is_none(), "tests and automation never get the reminder");
         app.check_my_updates();
-        assert_eq!(app.dialog, Some(crate::Dialog::MyUpdates));
+        assert_eq!(app.my_dialog, Some(crate::MyDialog::MyUpdates));
         assert!(app.my_updates.job.is_none(), "opening the dialog in a test doesn't reach GitHub");
     }
 }

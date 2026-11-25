@@ -14,7 +14,8 @@ use std::sync::{
 
 use pdfcraft_engine::{DocId, export::ExportSource};
 
-use crate::{Dialog, PdfCraftApp, widgets};
+use super::my_dialogs::widgets;
+use crate::{MyDialog, PdfCraftApp};
 
 const MODEL: &str = "claude-opus-5-5";
 const KEY_FILE: &str = "anthropic-api-key";
@@ -575,7 +576,7 @@ fn key_path() -> Option<std::path::PathBuf> {
 pub(super) fn settings_file(name: &str) -> Option<std::path::PathBuf> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        crate::portable::data_dir().map(|d| d.join(name)).or_else(|| eframe::storage_dir("PdfCraft").map(|d| d.join(name)))
+        crate::app::settings::portable_dir().map(|d| d.join(name)).or_else(|| eframe::storage_dir("PdfCraft").map(|d| d.join(name)))
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -643,14 +644,14 @@ fn key_setup(ui: &mut egui::Ui, draft: &mut Draft) {
 }
 
 /// Draw the dialog. Returns `true` when it should close.
-pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, mode: ClaudeMode, next: &mut Option<Dialog>) -> bool {
+pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, mode: ClaudeMode, next: &mut Option<MyDialog>) -> bool {
     ui.heading(tl!("Claude"));
     ui.horizontal_wrapped(|ui| {
         for (m, label) in
             [(ClaudeMode::Summary, tl!("Summarize")), (ClaudeMode::Ask, tl!("Ask about this document")), (ClaudeMode::Translate, tl!("Translate"))]
         {
             if widgets::mode_tab(ui, label, mode == m).clicked() {
-                *next = Some(Dialog::Claude(m));
+                *next = Some(MyDialog::Claude(m));
             }
         }
     });
@@ -744,7 +745,7 @@ pub(crate) fn body(ui: &mut egui::Ui, app: &mut PdfCraftApp, mode: ClaudeMode, n
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
     if go {
-        draft.start(mode, doc.export_source(), backend.clone(), ui.ctx(), app.run_inline);
+        draft.start(mode, doc.export_source(), backend.clone(), ui.ctx(), cfg!(test));
     }
     ui.add_space(8.0);
     ui.horizontal_wrapped(|ui| {
