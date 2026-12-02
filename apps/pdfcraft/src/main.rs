@@ -513,8 +513,12 @@ fn app_creator<'a>(
         };
         // Finder, Open With and the Dock deliver files as Apple events, not arguments.
         #[cfg(target_os = "macos")]
-        apple_events.connect(intake.sender(), &cc.egui_ctx);
+        let apple_events_poll = apple_events.connect(intake.sender(), &cc.egui_ctx);
         let mut app = PdfCraftApp::with_intake(&cc.egui_ctx, intake);
+        #[cfg(target_os = "macos")]
+        {
+            app.os_events = Some(apple_events_poll);
+        }
         // First start (or settings from before Units existed): the region's unit.
         app.units = pdfcraft_ui_egui::units::Unit::system();
         // The system's reopen-windows choice (macOS) starts the preference; a saved choice replaces it.
